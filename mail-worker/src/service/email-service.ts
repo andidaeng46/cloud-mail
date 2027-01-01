@@ -576,7 +576,7 @@ const emailService = {
 
 		const domain = emailUtils.getDomain(accountRow.email);
 		const resendToken = resendTokens[domain];
-		const useCloudflareEmail = !!env().email;
+		const useCloudflareEmail = !!env().email && !resendToken;
 
 		//如果接收方存在站外邮箱，又没有发信服务
 		if (!useCloudflareEmail && !resendToken && !allInternal) {
@@ -643,7 +643,7 @@ const emailService = {
 			}
 		};
 
-		// 全部站内收件人走本地投递；存在站外收件人时优先 CF，其次 Resend。
+		// Local recipients stay local. A configured domain uses Resend for external mail.
 		let deliveries: AsyncGenerator<DeliveryVo>;
 		if (allInternal) {
 			deliveries = this.sendInternal(context);

@@ -4,5 +4,13 @@ export const useAccountStore = defineStore("account", {
   state: () => ({
     currentAccountId: 0,
     currentAccount: null as Account | null,
+    removedId: 0,
+    revision: 0,
   }),
+  actions: {
+    removed(id: number) {
+      this.removedId = id
+      this.revision++
+    }
+  }
 });

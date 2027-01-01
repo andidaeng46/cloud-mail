@@ -15,6 +15,19 @@
         </div>
       </div>
     </div>
+    <section v-if="hasPerm('account:query')" class="addresses">
+      <div class="title">{{ t('extraAddresses') }}</div>
+      <div v-for="row in extras" :key="row.accountId" class="address">
+        <span dir="ltr">{{ row.email }}</span>
+        <el-button v-if="hasPerm('account:delete')" type="danger" plain size="small"
+          :aria-label="t('delete') + ' ' + row.email" :disabled="!!deleting || loading"
+          :loading="deleting === row.accountId" @click="removeAddress(row)">{{ t('delete') }}</el-button>
+      </div>
+      <div v-if="!extras.length && !loading && !more" class="muted">{{ t('noExtraAddresses') }}</div>
+      <el-button v-if="more" :loading="loading" :disabled="!!deleting" @click="loadAddresses()">
+        {{ t('more') }}
+      </el-button>
+    </section>
     <div class="language">
       <div class="title">{{$t('language')}}</div>
       <div class="language-row setting-row">
@@ -64,7 +77,11 @@
   </div>
 </template>
 <script setup lang="ts">
-import {reactive, ref, defineOptions} from 'vue'
+import {computed, reactive, ref, defineOptions, watch} from 'vue'
+import {accountList, accountDelete} from '@/request/account'
+import type {Account} from '@entity/account'
+import {useAccountStore} from '@/store/account'
+import {hasPerm} from '@/perm/perm'
 import {resetPassword, userDelete} from "@/request/my";
 import {useUserStore} from "@/store/user";
 import router from "@/router/index";
@@ -77,6 +94,55 @@ const { t } = useI18n()
 const settingStore = useSettingStore()
 const uiStore = useUiStore()
 const userStore = useUserStore();
+const accountStore = useAccountStore()
+const rows = ref<Account[]>([])
+const extras = computed(() => rows.value.filter(item => userStore.user &&
+  item.accountId !== userStore.user.account.accountId && item.email !== userStore.user.email))
+const loading = ref(false)
+const more = ref(true)
+const deleting = ref(0)
+let generation = 0
+async function loadAddresses(reset = false) {
+  if (!hasPerm('account:query') || (!reset && (loading.value || !more.value))) return
+  const request = ++generation
+  if (reset) { rows.value = []; more.value = true }
+  loading.value = true
+  const last = rows.value.at(-1)
+  try {
+    const page = await accountList(last?.accountId ?? 0, 30, last?.sort)
+    if (request !== generation) return
+    rows.value.push(...page)
+    more.value = page.length === 30
+  } catch {
+    // The HTTP client displays the error. Keep the cursor available for retry.
+  } finally {
+    if (request === generation) loading.value = false
+  }
+}
+watch(() => [accountStore.revision, userStore.user?.account.accountId], () => loadAddresses(true), {immediate:true})
+
+async function removeAddress(row: Account) {
+  if (deleting.value || !hasPerm('account:delete') || !extras.value.includes(row)) return
+  deleting.value = row.accountId
+  try {
+    await ElMessageBox.confirm(t('deleteAddressWarning', {msg: row.email}), {
+      type: 'warning', confirmButtonText: t('delete'), cancelButtonText: t('cancel'),
+      confirmButtonClass: 'el-button--danger', closeOnClickModal: false
+    })
+    if (!extras.value.includes(row) || !userStore.user) return
+    await accountDelete(row.accountId)
+    if (accountStore.currentAccountId === row.accountId) {
+      accountStore.currentAccount = userStore.user.account
+      accountStore.currentAccountId = userStore.user.account.accountId
+    }
+    accountStore.removed(row.accountId)
+    ElMessage.success(t('delSuccessMsg'))
+  } catch {
+    // Cancel leaves the mailbox intact. Request failures are shown by the HTTP client.
+  } finally {
+    deleting.value = 0
+  }
+}
 const setPwdLoading = ref(false)
 const langSelect = ref(settingStore.lang)
 
@@ -236,6 +302,25 @@ function submitPwd() {
     @media (max-width: 767px) {
       grid-template-columns: 120px minmax(0, 1fr);
       column-gap: 24px;
+    }
+  }
+
+  .addresses {
+    max-width: 560px;
+    margin-bottom: 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    font-size: 14px;
+    .muted {color: var(--regular-text-color)}
+    .address {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--el-border-color-lighter);
+      span {overflow-wrap: anywhere; min-width: 0}
     }
   }
 

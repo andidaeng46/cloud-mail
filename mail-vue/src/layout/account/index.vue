@@ -318,6 +318,12 @@ function itemBg(accountId: number) {
 
 
 
+watch(() => accountStore.removedId, id => {
+  const index = accounts.findIndex(item => item.accountId === id)
+  if (index >= 0) accounts.splice(index, 1)
+  if (accounts.length < queryParams.size) getAccountList()
+})
+
 function remove(account: Account) {
   ElMessageBox.confirm(t('delConfirm', {msg: account.email}), {
     confirmButtonText: t('confirm'),
@@ -325,11 +331,10 @@ function remove(account: Account) {
     type: 'warning'
   }).then(() => {
     accountDelete(account.accountId).then(() => {
-      const index = accounts.findIndex(item => item.accountId === account.accountId);
-      accounts.splice(index, 1);
-      if (accounts.length < queryParams.size) {
-        getAccountList()
+      if (accountStore.currentAccountId === account.accountId && userStore.user) {
+        changeAccount(userStore.user.account)
       }
+      accountStore.removed(account.accountId)
       ElMessage({
         message: t('delSuccessMsg'),
         type: 'success',
@@ -427,7 +432,7 @@ function getAccountList() {
       accountStore.currentAccount = list[0]
     }
 
-    accounts.push(...list)
+    accounts.push(...list.filter(item => item.accountId !== accountStore.removedId))
     first = false
   }).catch(() => {}).finally(() => {
     loading.value = false
@@ -500,6 +505,7 @@ function submit() {
   accountAdd(addForm.email + addForm.suffix, verifyToken).then(account => {
     addForm.email = ''
     accounts.push(account)
+    accountStore.revision++
     verifyToken = ''
     settingStore.settings.addVerifyOpen = account.addVerifyOpen
     ElMessage({
